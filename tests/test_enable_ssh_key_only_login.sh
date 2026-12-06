@@ -66,6 +66,18 @@ check "4 overriding file: detected, refused" '[ $rc -eq 1 ] && [ ! -e $CONF ] &&
 rm -f /etc/ssh/sshd_config.d/00-test-override.conf
 check "5 after refusals: login unchanged" '[ "$(methods)" = "$BEFORE" ]'
 
+out=$(run "apply 1" yes "$U"); rc=$?
+JOBV=$(cat /etc/ssh/key-only-login-rollback.job 2>/dev/null)
+if [ "$JOBV" = systemd ]; then
+  NEXT=$(systemctl show ssh-key-only-login-rollback.timer -p NextElapseUSecRealtime --value)
+  LEFT=$(( $(date -d "$NEXT" +%s) - $(date +%s) ))
+else
+  LEFT=$(tr '\0' ' ' < /proc/$JOBV/cmdline | grep -o 'sleep [0-9]*' | awk '{print $2}')
+fi
+echo "apply 1: timer=$JOBV, seconds left=$LEFT"
+check "1d apply 1: timer really set to ~60s" '[ $rc -eq 0 ] && [ "${LEFT:-0}" -ge 45 ] && [ "${LEFT:-0}" -le 61 ]'
+check "1e apply 1: shows end time" '[[ "$out" == *"Undoes itself (at "* ]]'
+run undo "" "$U" >/dev/null; sleep 2
 TRIAL=30; START=$SECONDS
 out=$(run apply yes "$U" $TRIAL); rc=$?; sleep 2
 check "6 apply: ok" '[ $rc -eq 0 ] && [ -e $CONF ]'
