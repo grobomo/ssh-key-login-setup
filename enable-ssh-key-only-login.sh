@@ -3,9 +3,10 @@
 # Run ON THE SERVER, after setup-client-ssh-keys.sh worked on your device.
 # Turns off SSH password login and root login, with a lockout safety net.
 #
-# Usage:  sh enable-ssh-key-only-login.sh [apply [MINUTES]|confirm|undo|status]
-#         Default: apply, 3-minute trial (MINUTES: 1-60).
-#         Run as your normal user; it asks for your sudo password itself.
+# Usage:  sh enable-ssh-key-only-login.sh [COMMAND]
+#   COMMAND: apply [MINUTES] (default; trial 1-60 min, default 3),
+#            confirm, undo, status.
+# Run as your normal user; it asks for your sudo password itself.
 #
 # apply:   checks you have a key installed and sudo works; writes ONE file,
 #          /etc/ssh/sshd_config.d/01-key-only-login.conf (read before other
