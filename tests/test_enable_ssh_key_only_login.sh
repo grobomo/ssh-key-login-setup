@@ -40,7 +40,7 @@ O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes 
 methods() { ssh $O -o PubkeyAuthentication=no -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no "$U@127.0.0.1" true 2>&1 | grep -o 'Permission denied ([^)]*)' | head -1; }
 keyonly() { m=$(methods); [[ "$m" == *publickey* && "$m" != *password* && "$m" != *keyboard* ]]; }  # gssapi (Kerberos) is not a password
 keylogin() { ssh $O -i "$T/key" "$U@127.0.0.1" true 2>/dev/null; }
-eff() { "$(command -v sshd || echo /usr/sbin/sshd)" -T 2>/dev/null | awk -v k="$1" 'tolower($1)==k {print $2}'  # OpenSSH 10.6+ prints mixed case; }
+eff() { "$(command -v sshd || echo /usr/sbin/sshd)" -T 2>/dev/null | awk -v k="$1" 'tolower($1)==k {print $2}'; }  # OpenSSH 10.6+ prints mixed case
 run() { printf '%s\n' "$2" | SUDO_USER=$3 ROLLBACK_SECONDS=${4:-8} sh "$S" $1 2>&1; }
 
 BEFORE=$(methods); echo "before: $BEFORE"
