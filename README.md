@@ -25,7 +25,7 @@ iSH/Alpine: run `apk add curl` first.
 
 ```
 R=raw.githubusercontent.com
-P=grobomo/ssh-key-login-setup/v5
+P=grobomo/ssh-key-login-setup/v6
 F=setup-client-ssh-keys.sh
 curl -fsSLO https://$R/$P/$F
 sha256sum $F
@@ -47,7 +47,7 @@ Log in to the server, then:
 
 ```
 R=raw.githubusercontent.com
-P=grobomo/ssh-key-login-setup/v5
+P=grobomo/ssh-key-login-setup/v6
 F=enable-ssh-key-only-login.sh
 curl -fsSLO https://$R/$P/$F
 sha256sum $F
@@ -55,10 +55,15 @@ sh $F
 ```
 
 It asks your sudo password, checks you have a key installed, then turns off password login
-and root login for a **10-minute trial**. Log out, log back in with your key, and run
-`sh $F confirm`. If you cannot log in, wait 10 minutes: the change undoes itself.
+and root login for a **3-minute trial**. Log out and log back in with your key before the
+trial ends: that login keeps the change. If you cannot log in, wait until the trial ends:
+the change undoes itself and your password works again.
 
-Shorter trial (1-60 minutes): `sh $F apply 3`. Other commands: `sh $F status`, `sh $F undo`.
+The trial reads the login log (systemd journal, or `/var/log/auth.log`, `secure`, `messages`).
+With no readable log it asks you to run `sh $F confirm` instead.
+
+Other trial length (1-60 minutes): `sh $F apply 10`. Other commands: `sh $F status`,
+`sh $F confirm` (end the trial early), `sh $F undo`.
 
 ## How it stays safe
 
@@ -66,7 +71,8 @@ Shorter trial (1-60 minutes): `sh $F apply 3`. Other commands: `sh $F status`, `
 - Writes one file, `/etc/ssh/sshd_config.d/01-key-only-login.conf`. It is read first, so files
   like cloud-init's `50-cloud-init.conf` cannot override it. Then checks the settings sshd
   actually uses (`sshd -T`) and stops if anything still overrides them.
-- Automatic rollback unless you confirm from a new login.
+- Automatic rollback unless a new key login by you is logged during the trial. In the
+  journal, only entries written by sshd itself count (other programs cannot fake them).
 - Locked out anyway? Use your provider's web console and run `sh enable-ssh-key-only-login.sh undo`.
 
 ## Tests
