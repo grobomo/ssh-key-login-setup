@@ -32,7 +32,8 @@ check "2 two keys on server" '[ "$(wc -l < "$T/server/.ssh/authorized_keys")" -e
 check "3 server perms 700/600" '[ -n "$(find "$T/server/.ssh" -maxdepth 0 -perm 700)" ] && [ -n "$(find "$T/server/.ssh/authorized_keys" -perm 600)" ]'
 check "4 backup private key deleted" '[ ! -e "$T/phone/.ssh/id_backup" ] && [ -e "$T/phone/.ssh/id_backup.pub" ]'
 check "5 result block present" '[[ "$out" == *"key login: OK"* && "$out" == *"device: SHA256:"* && "$out" == *"backup: SHA256:"* ]]'
-wide=$(printf '%s\n' "$out" | grep -vE 'SHA256|PRIVATE KEY|^[A-Za-z0-9+/=]{30,}$' | awk 'length($0)>38')
+ESC=$'\e'  # strip terminal control codes (e.g. from clear) and the '> ' prompt before measuring
+wide=$(printf '%s\n' "$out" | sed -e "s/${ESC}\[[0-9;]*[A-Za-z]//g" -e 's/^> //' | grep -vE 'SHA256|PRIVATE KEY|^[A-Za-z0-9+/=]{30,}$' | awk 'length($0)>38')
 check "6 all instruction lines <= 38 chars" '[ -z "$wide" ]'
 [ -n "$wide" ] && printf 'too wide:\n%s\n' "$wide"
 check "7 result block exists and has no private key" 'printf "%s" "$out" | grep -q -- "---8<---" && ! printf "%s" "$out" | sed -n "/---8<---/,/---8<---/p" | grep -q PRIVATE'
