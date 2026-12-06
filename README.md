@@ -1,37 +1,63 @@
-# ish-ssh-keys
+# client-ssh-key-setup
 
-Set up SSH key login from an iPhone using [iSH](https://ish.app) (Alpine Linux), with a
-backup key kept in your password manager. One script, step-by-step instructions on screen,
-sized for a phone (38 characters wide).
+Set up SSH **key** login from your device to a server, plus a **backup key** kept in your
+password manager, with plain step-by-step instructions on screen. Built for phones (all
+text fits 38 characters), works on any device with a shell.
 
-## Use
+Tested on every change (see Actions): Alpine (as in iSH on iPhone), Debian/Ubuntu,
+Fedora, AlmaLinux, macOS. Also meant for Termux (Android); not yet tested there.
 
-In iSH (replace `V1HASH` with the checksum given to you, and USER@SERVER with yours):
+## Before you start
 
-```
-apk add curl
-curl -fsSLO https://raw.githubusercontent.com/grobomo/ish-ssh-keys/v1/ish-keys.sh
-sha256sum ish-keys.sh
-less ish-keys.sh
-sh ish-keys.sh USER@SERVER
-```
+- You can already log in to the server with a **password** (the script uses it once).
+- You have a password manager.
 
-Check that the `sha256sum` output matches the published checksum before running.
-Read the script with `less` (press `q` to quit): never run a script you have not read.
+## Steps
+
+1. Get the script (iSH and Alpine: run `apk add curl` first):
+
+   ```
+   curl -fsSLO https://raw.githubusercontent.com/grobomo/client-ssh-key-setup/v2/setup-client-ssh-keys.sh
+   ```
+
+2. Check it was not tampered with. Compare with the checksum published in the release
+   notes or given to you (`shasum -a 256` on macOS):
+
+   ```
+   sha256sum setup-client-ssh-keys.sh
+   ```
+
+3. Read it before running it (`q` quits):
+
+   ```
+   less setup-client-ssh-keys.sh
+   ```
+
+4. Run it, with your own user and server:
+
+   ```
+   sh setup-client-ssh-keys.sh USER@SERVER
+   ```
+
+   It tells you what to type at every prompt, and ends with 5 lines to send to whoever
+   manages the server.
+
+5. After key login works, turn off password login on the server.
 
 ## What it does
 
-1. Makes your phone key (`~/.ssh/id_ed25519`), with a passphrase.
-2. Makes a backup key, shows its private half for you to save in your password manager,
-   then deletes it from the phone.
+1. Makes your device key (`~/.ssh/id_ed25519`) with a passphrase, if you have none.
+2. Makes a backup key, shows its private half for your password manager, then deletes it
+   from the device. If you lose the device, the backup key still gets you in.
 3. Installs both public keys on the server (asks the server password once).
-4. Tests a key-only login and prints a short result (fingerprints only, no secrets).
+4. Tests a key-only login and prints fingerprints (no secrets).
 
-Safe to re-run. After key login works, turn off password login on the server.
+Safe to run again: existing keys are kept, and keys are never added twice.
 
 ## Tests
 
-`tests/test_ish_keys.sh` runs the script against a fake `ssh` (needs bash and ssh-keygen).
+`tests/test_setup_client_ssh_keys.sh` runs the script against a fake `ssh` (needs bash and
+ssh-keygen). Every check is also proven by breaking the script on purpose.
 
 ## License
 
