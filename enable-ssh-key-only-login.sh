@@ -68,6 +68,8 @@ SSHD=$(command -v sshd 2>/dev/null || echo /usr/sbin/sshd)
 has_systemd() { [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; }
 
 # Same code is written into the rollback file, so keep it standalone.
+# Single quotes on purpose: expanded later, inside the rollback file.
+# shellcheck disable=SC2016
 RELOAD='if [ -d /run/systemd/system ]; then for u in sshd ssh; do if systemctl is-active --quiet "$u"; then systemctl reload "$u"; break; fi; done; else for f in /run/sshd.pid /var/run/sshd.pid; do if [ -f "$f" ]; then kill -HUP "$(cat "$f")"; break; fi; done; fi'
 reload_sshd() { eval "$RELOAD"; }
 
