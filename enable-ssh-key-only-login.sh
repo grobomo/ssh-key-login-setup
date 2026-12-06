@@ -225,7 +225,8 @@ EOF
 chmod 700 "$ROLLBACK"
 if has_systemd && command -v systemd-run >/dev/null 2>&1; then
   systemctl reset-failed "$UNIT.service" "$UNIT.timer" >/dev/null 2>&1 || true
-  systemd-run --quiet --unit="$UNIT" --on-active="${SECS}s" \
+  # AccuracySec=1s: by default systemd may fire a timer up to 1 minute late
+  systemd-run --quiet --unit="$UNIT" --on-active="${SECS}s" --timer-property=AccuracySec=1s \
     /bin/sh -c "[ -f '$ROLLBACK' ] && sh '$ROLLBACK' || true"
   echo systemd > "$JOB"
 else
