@@ -3,7 +3,7 @@ on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  linux:
+  client-linux:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run tests in ${{ matrix.image }}
+      - name: Client script tests in ${{ matrix.image }}
         run: |
           docker run --rm -v "$PWD:/w" -w /w "${{ matrix.image }}" sh -c '
             set -e
@@ -22,10 +22,39 @@ jobs:
             else dnf install -y -q openssh-clients findutils >/dev/null
             fi
             bash tests/test_setup_client_ssh_keys.sh'
-  macos:
+  client-macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: bash tests/test_setup_client_ssh_keys.sh
+  server-container:
+    # no systemd: tests the background-timer rollback and HUP reload
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["alpine:latest", "debian:stable", "fedora:latest", "almalinux:10"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Server script tests in ${{ matrix.image }}
+        run: |
+          docker run --rm -v "$PWD:/w" -w /w "${{ matrix.image }}" sh -c '
+            set -e
+            if command -v apk >/dev/null; then apk add --no-cache bash openssh >/dev/null
+            elif command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq openssh-server openssh-client >/dev/null
+            else dnf install -y -q openssh-server openssh-clients shadow-util* >/dev/null
+            fi
+            bash tests/test_enable_ssh_key_only_login.sh'
+  server-systemd:
+    # real VM with systemd: tests systemd-run rollback and systemctl reload
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get install -y -qq openssh-server >/dev/null
+      - run: sudo -E bash tests/test_enable_ssh_key_only_login.sh
