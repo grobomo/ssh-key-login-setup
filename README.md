@@ -75,6 +75,12 @@ Other trial length (1-60 minutes): `sh $F apply 10`. Other commands: `sh $F stat
   journal, only entries written by sshd itself count (other programs cannot fake them).
 - Locked out anyway? Use your provider's web console and run `sh enable-ssh-key-only-login.sh undo`.
 
+## Design notes
+
+- Each script is self-contained (no shared library), so it works when downloaded alone.
+  The small display helpers (`box`, `say`, `fail`) are repeated on purpose.
+- All screen text fits 38 characters; commands to copy are short complete lines.
+
 ## Tests
 
 - `tests/test_setup_client_ssh_keys.sh`: client script against a fake `ssh`.
