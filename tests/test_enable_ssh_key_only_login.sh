@@ -66,6 +66,7 @@ check "6 apply: ok" '[ $rc -eq 0 ] && [ -e $CONF ]'
 check "7 apply: server offers no password methods" 'keyonly'
 check "8 apply: key login still works" 'keylogin'
 check "9 apply: root login off" '[ "$(eff permitrootlogin)" = no ]'
+[ "$(eff permitrootlogin)" = no ] || { echo "DEBUG eff=[$(eff permitrootlogin)]"; ls -la /etc/ssh/sshd_config.d; "$(command -v sshd || echo /usr/sbin/sshd)" -T 2>&1 | grep -iE 'root|error|fatal' | head; ssh -V; }
 wide=$(printf '%s\n' "$out" | grep -v / | awk 'length($0)>38')
 check "10 apply output <= 38 chars" '[ -z "$wide" ]'; [ -n "$wide" ] && printf 'too wide:\n%s\n' "$wide"
 check "11 apply prints confirm command" '[[ "$out" == *"sh \$F confirm"* ]]'
