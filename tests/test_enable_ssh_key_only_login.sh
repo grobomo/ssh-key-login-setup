@@ -17,7 +17,7 @@ T=$(mktemp -d)
 CONF=/etc/ssh/sshd_config.d/01-key-only-login.conf
 U=sshkotest
 pass=0; fail=0
-check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); fi; }
+check() { if eval "$2"; then echo "PASS  $1"; pass=$((pass+1)); else echo "FAIL  $1"; fail=$((fail+1)); return 1; fi; }
 
 # --- setup: user with a key, sshd running ---
 if command -v useradd >/dev/null; then useradd -m "$U"; else adduser -D "$U"; fi
@@ -51,7 +51,7 @@ check "0 setup: key login works" 'keylogin'
 out=$(run apply no "$U"); rc=$?
 check "1 answer not yes: nothing changed" '[ $rc -eq 1 ] && [ ! -e $CONF ]'
 out=$(run "apply 3" no "$U"); rc=$?
-check "1b apply 3: shows a 3-minute trial" '[ $rc -eq 1 ] && [[ "$out" == *"in 3 minutes"* ]]'
+check "1b apply 3: shows a 3-minute trial" '[ $rc -eq 1 ] && [[ "$out" == *"trial (3 minutes)"* ]]'
 for bad in "apply 0" "apply 61" "apply x" "undo 3"; do
   out=$(run "$bad" no "$U"); rc=$?
   check "1c rejects '$bad' (usage, rc 2)" '[ $rc -eq 2 ] && [ ! -e $CONF ]'
@@ -105,7 +105,16 @@ fi
 out2=$(run status "" "$U")
 check "11b status: no key login yet" '[[ "$out2" == *"no key login yet"* ]]'
 sleep $(( TRIAL + 5 - (SECONDS - START) ))
-check "12 no key login: change undone" '[ ! -e $CONF ] && [ ! -e $RB ] && [ "$(methods)" = "$BEFORE" ]'
+diag() {  # printed only on failure, to debug the trial end
+  echo "DIAG ls: $(ls /etc/ssh | grep key-only | tr '\n' ' ')"
+  [ -d /run/systemd/system ] || return 0
+  journalctl -u ssh-key-only-login-rollback.service -u ssh-key-only-login-rollback.timer --no-pager -n 8 -o short-iso | sed 's/^/DIAG unit: /'
+  journalctl -t key-only-login --no-pager -n 4 -o cat | sed 's/^/DIAG tag: /'
+  journalctl --since "-3min" --no-pager -o verbose -g 'Accepted publickey' 2>&1 | grep -E '_COMM=|MESSAGE=|SYSLOG_ID' | head -9 | sed 's/^/DIAG acc: /'
+  journalctl --since "@$(( $(date +%s) - 60 ))" -n 1 --no-pager >/dev/null 2>&1; echo "DIAG since-@ rc=$?"
+  systemctl --version | head -1 | sed 's/^/DIAG /'
+}
+check "12 no key login: change undone" '[ ! -e $CONF ] && [ ! -e $RB ] && [ "$(methods)" = "$BEFORE" ]' || diag
 
 # --- trial B: key login during the trial -> kept (if a login log exists) ---
 START=$SECONDS
@@ -116,7 +125,7 @@ out2=$(run status "" "$U")
 [ -n "$LOGMODE" ] && check "13 status: key login seen" '[[ "$out2" == *"key login seen"* ]]'
 sleep $(( TRIAL + 5 - (SECONDS - START) ))
 if [ -n "$LOGMODE" ]; then
-  check "14 key login during trial: change kept" '[ -e $CONF ] && [ ! -e $RB ] && keyonly'
+  check "14 key login during trial: change kept" '[ -e $CONF ] && [ ! -e $RB ] && keyonly' || diag
   out=$(run status "" "$U")
   check "14b status: done, change kept" '[[ "$out" == *"trial: done, change kept"* ]]'
 else
