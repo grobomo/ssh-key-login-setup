@@ -25,7 +25,7 @@ iSH/Alpine: run `apk add curl` first.
 
 ```
 R=raw.githubusercontent.com
-P=grobomo/ssh-key-login-setup/v4
+P=grobomo/ssh-key-login-setup/v5
 F=setup-client-ssh-keys.sh
 curl -fsSLO https://$R/$P/$F
 sha256sum $F
@@ -47,7 +47,7 @@ Log in to the server, then:
 
 ```
 R=raw.githubusercontent.com
-P=grobomo/ssh-key-login-setup/v4
+P=grobomo/ssh-key-login-setup/v5
 F=enable-ssh-key-only-login.sh
 curl -fsSLO https://$R/$P/$F
 sha256sum $F
