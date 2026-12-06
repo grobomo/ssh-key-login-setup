@@ -2,7 +2,13 @@
 # Tests for tools/setup-client-ssh-keys.sh with a fake ssh (runs the remote command locally)
 # and real ssh-keygen without passphrases.  Usage: tests/test_ish_keys.sh [script]
 set -u
-S=${1:-$(cd "$(dirname "$0")/.." && pwd)/tools/setup-client-ssh-keys.sh}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+S=${1:-}
+if [ -z "$S" ]; then
+  for c in "$ROOT/setup-client-ssh-keys.sh" "$ROOT/tools/setup-client-ssh-keys.sh"; do [ -f "$c" ] && S=$c && break; done
+fi
+if [ -z "$S" ] || [ ! -f "$S" ]; then echo "FATAL: script under test not found (looked in $ROOT and $ROOT/tools)"; exit 1; fi
+echo "testing: $S"
 T=$(mktemp -d); mkdir -p "$T/bin" "$T/phone" "$T/server"
 KG=$(command -v ssh-keygen)
 cat > "$T/bin/ssh" <<'EOF'
@@ -29,7 +35,7 @@ check "5 result block present" '[[ "$out" == *"key login: OK"* && "$out" == *"de
 wide=$(printf '%s\n' "$out" | grep -vE 'SHA256|PRIVATE KEY|^[A-Za-z0-9+/=]{30,}$' | awk 'length($0)>38')
 check "6 all instruction lines <= 38 chars" '[ -z "$wide" ]'
 [ -n "$wide" ] && printf 'too wide:\n%s\n' "$wide"
-check "7 result block has no private key" '! printf "%s" "$out" | sed -n "/---8<---/,/---8<---/p" | grep -q PRIVATE'
+check "7 result block exists and has no private key" 'printf "%s" "$out" | grep -q -- "---8<---" && ! printf "%s" "$out" | sed -n "/---8<---/,/---8<---/p" | grep -q PRIVATE'
 
 out=$(run 0); rc=$?
 check "8 re-run: no duplicate keys" '[ $rc -eq 0 ] && [ "$(wc -l < "$T/server/.ssh/authorized_keys")" -eq 2 ]'
@@ -44,7 +50,7 @@ check "10 answer not yes: stops, keeps backup" '[ $rc -eq 1 ] && [ -e "$T/phone/
 out=$(env -i PATH=/usr/bin:/bin sh "$S" 2>&1); rc=$?
 check "11 no args: usage, rc 2" '[ $rc -eq 2 ] && [[ "$out" == *"HOW TO RUN"* ]]'
 out=$(env -i PATH=/usr/bin:/bin sh "$S" justahost 2>&1); rc=$?
-check "12 missing user@: usage, rc 2" '[ $rc -eq 2 ]'
+check "12 missing user@: usage, rc 2" '[ $rc -eq 2 ] && [[ "$out" == *"HOW TO RUN"* ]]'
 
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"
