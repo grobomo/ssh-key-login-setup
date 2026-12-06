@@ -1,17 +1,17 @@
 #!/bin/sh
-# enable-ssh-key-only-login.sh v1
+# enable-ssh-key-only-login.sh v2
 # Run ON THE SERVER, after setup-client-ssh-keys.sh worked on your device.
 # Turns off SSH password login and root login, with a lockout safety net.
 #
-# Usage:  sh enable-ssh-key-only-login.sh [apply|confirm|undo|status]
-#         (default: apply). Run as your normal user; it asks for your
+# Usage:  sh enable-ssh-key-only-login.sh [apply [MINUTES]|confirm|undo|status]
+#         (default: apply, 10-minute trial; MINUTES: 1-60). Run as your normal user; it asks for your
 #         sudo password itself.
 #
 # apply:   checks you have a key installed and sudo works; writes ONE file,
 #          /etc/ssh/sshd_config.d/01-key-only-login.conf (read before other
 #          files there, e.g. cloud-init's, so they cannot override it);
 #          checks the settings sshd really uses (sshd -T); reloads sshd.
-#          Starts a 10-minute TRIAL: unless you log in again with your key
+#          Starts a TRIAL (default 10 minutes): unless you log in again with your key
 #          and run "confirm", the change undoes itself.
 # confirm: ends the trial; the change stays.
 # undo:    removes the change (password login and root login come back
@@ -26,17 +26,20 @@
 # All screen text fits a 38-character-wide phone screen.
 set -eu
 
-VER=v1
+VER=v2
 NAME=enable-ssh-key-only-login.sh
 LINE="======================================"
 box() { echo; echo "$LINE"; for t in "$@"; do echo " $t"; done; echo "$LINE"; }
 say() { for t in "$@"; do echo "$t"; done; }
 fail() { box "PROBLEM:" "$@" "" "Screenshot this screen and" "send it to your server admin."; exit 1; }
 
+usage() {
+  box "HOW TO RUN THIS SCRIPT" "" "sh $NAME" "  (or add: confirm, undo," "  status)" "" \
+    "Shorter trial, e.g. 3 minutes:" "sh $NAME \\" "  apply 3"; exit 2; }
 CMD=${1:-apply}
-case "$CMD" in apply|confirm|undo|status) ;; *)
-  box "HOW TO RUN THIS SCRIPT" "" "sh $NAME" "  (or add: confirm, undo," "  status)"; exit 2 ;;
-esac
+MINS=${2:-}
+case "$CMD" in apply|confirm|undo|status) ;; *) usage ;; esac
+case "$MINS" in "") ;; [1-9]|[1-5][0-9]|60) [ "$CMD" = apply ] || usage ;; *) usage ;; esac
 
 # --- become root (asks the sudo password once) -----------------
 if [ "$(id -u)" != 0 ]; then
@@ -45,7 +48,7 @@ if [ "$(id -u)" != 0 ]; then
   exec sudo sh "$0" "$@"
 fi
 
-SECS=${ROLLBACK_SECONDS:-600}
+if [ -n "$MINS" ]; then SECS=$((MINS * 60)); else SECS=${ROLLBACK_SECONDS:-600}; fi
 DIR=/etc/ssh/sshd_config.d
 MAIN=/etc/ssh/sshd_config
 CONF=$DIR/01-key-only-login.conf
