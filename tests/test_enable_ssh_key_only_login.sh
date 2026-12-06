@@ -48,6 +48,12 @@ check "0 setup: key login works" 'keylogin'
 
 out=$(run apply no "$U"); rc=$?
 check "1 answer not yes: nothing changed" '[ $rc -eq 1 ] && [ ! -e $CONF ]'
+out=$(run "apply 3" no "$U"); rc=$?
+check "1b apply 3: shows a 3-minute trial" '[ $rc -eq 1 ] && [[ "$out" == *"in 3 minutes"* ]]'
+for bad in "apply 0" "apply 61" "apply x" "undo 3"; do
+  out=$(run "$bad" no "$U"); rc=$?
+  check "1c rejects '$bad' (usage, rc 2)" '[ $rc -eq 2 ] && [ ! -e $CONF ]'
+done
 out=$(run apply yes ""); rc=$?
 check "2 no normal user (root): refused" '[ $rc -eq 1 ] && [ ! -e $CONF ] && [[ "$out" == *"NORMAL user"* ]]'
 mv "$H/.ssh/authorized_keys" "$T/ak"
