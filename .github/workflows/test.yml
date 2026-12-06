@@ -57,4 +57,4 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo apt-get install -y -qq openssh-server >/dev/null
-      - run: sudo -E bash tests/test_enable_ssh_key_only_login.sh
+      - run: sudo CI=true bash tests/test_enable_ssh_key_only_login.sh
