@@ -41,6 +41,11 @@ check "7 result block exists and has no private key" 'printf "%s" "$out" | grep 
 out=$(run 0); rc=$?
 check "8 re-run: no duplicate keys" '[ $rc -eq 0 ] && [ "$(wc -l < "$T/server/.ssh/authorized_keys")" -eq 2 ]'
 
+FP1=$(ssh-keygen -lf "$T/phone/.ssh/id_ed25519.pub" | awk '{print $2}')
+rm "$T/phone/.ssh/id_ed25519.pub"
+out=$(run 0); rc=$?
+check "13 missing .pub rebuilt, same key" '[ $rc -eq 0 ] && [ "$(ssh-keygen -lf "$T/phone/.ssh/id_ed25519.pub" | awk "{print \$2}")" = "$FP1" ]'
+
 out=$(run 1)
 check "9 failed key login reported" '[[ "$out" == *"key login: FAILED"* ]]'
 
