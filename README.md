@@ -25,7 +25,7 @@ iSH/Alpine: run `apk add curl` first.
 
 ```
 R=raw.githubusercontent.com
-P=grobomo/ssh-key-login-setup/v3
+P=grobomo/ssh-key-login-setup/v4
 F=setup-client-ssh-keys.sh
 curl -fsSLO https://$R/$P/$F
 sha256sum $F
@@ -47,7 +47,7 @@ Log in to the server, then:
 
 ```
 R=raw.githubusercontent.com
-P=grobomo/ssh-key-login-setup/v3
+P=grobomo/ssh-key-login-setup/v4
 F=enable-ssh-key-only-login.sh
 curl -fsSLO https://$R/$P/$F
 sha256sum $F
@@ -58,7 +58,7 @@ It asks your sudo password, checks you have a key installed, then turns off pass
 and root login for a **10-minute trial**. Log out, log back in with your key, and run
 `sh $F confirm`. If you cannot log in, wait 10 minutes: the change undoes itself.
 
-Other commands: `sh $F status`, `sh $F undo`.
+Shorter trial (1-60 minutes): `sh $F apply 3`. Other commands: `sh $F status`, `sh $F undo`.
 
 ## How it stays safe
 
