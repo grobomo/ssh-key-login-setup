@@ -38,6 +38,7 @@ sleep 1
 echo "mode: $MODE"
 O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=5"
 methods() { ssh $O -o PubkeyAuthentication=no -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no "$U@127.0.0.1" true 2>&1 | grep -o 'Permission denied ([^)]*)' | head -1; }
+keyonly() { m=$(methods); [[ "$m" == *publickey* && "$m" != *password* && "$m" != *keyboard* ]]; }  # gssapi (Kerberos) is not a password
 keylogin() { ssh $O -i "$T/key" "$U@127.0.0.1" true 2>/dev/null; }
 eff() { "$(command -v sshd || echo /usr/sbin/sshd)" -T 2>/dev/null | awk -v k="$1" '$1==k {print $2}'; }
 run() { printf '%s\n' "$2" | SUDO_USER=$3 ROLLBACK_SECONDS=${4:-8} sh "$S" $1 2>&1; }
@@ -59,22 +60,23 @@ check "4 overriding file: detected, refused" '[ $rc -eq 1 ] && [ ! -e $CONF ] &&
 rm -f /etc/ssh/sshd_config.d/00-test-override.conf
 check "5 after refusals: login unchanged" '[ "$(methods)" = "$BEFORE" ]'
 
-out=$(run apply yes "$U" 8); rc=$?; sleep 2
+TRIAL=30; START=$SECONDS
+out=$(run apply yes "$U" $TRIAL); rc=$?; sleep 2
 check "6 apply: ok" '[ $rc -eq 0 ] && [ -e $CONF ]'
-check "7 apply: server offers only publickey" '[ "$(methods)" = "Permission denied (publickey)" ]'
+check "7 apply: server offers no password methods" 'keyonly'
 check "8 apply: key login still works" 'keylogin'
 check "9 apply: root login off" '[ "$(eff permitrootlogin)" = no ]'
 wide=$(printf '%s\n' "$out" | grep -v / | awk 'length($0)>38')
 check "10 apply output <= 38 chars" '[ -z "$wide" ]'; [ -n "$wide" ] && printf 'too wide:\n%s\n' "$wide"
 check "11 apply prints confirm command" '[[ "$out" == *"sh \$F confirm"* ]]'
-sleep 10
+sleep $(( TRIAL + 5 - (SECONDS - START) ))
 check "12 trial ran out: change undone" '[ ! -e $CONF ] && [ "$(methods)" = "$BEFORE" ]'
 
 out=$(run apply yes "$U" 8); sleep 1
 out=$(run confirm yes "$U"); rc=$?
 check "13 confirm: ok, result block" '[ $rc -eq 0 ] && [[ "$out" == *"trial: confirmed"* && "$out" == *"password login: no"* ]]'
 sleep 10
-check "14 after confirm: change stays" '[ -e $CONF ] && [ "$(methods)" = "Permission denied (publickey)" ]'
+check "14 after confirm: change stays" '[ -e $CONF ] && keyonly'
 out=$(run apply yes "$U"); rc=$?
 check "15 apply again: already on" '[ $rc -eq 0 ] && [[ "$out" == *"Already on"* ]]'
 out=$(run undo "" "$U"); rc=$?; sleep 2
