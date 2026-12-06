@@ -1,5 +1,5 @@
 #!/bin/sh
-# enable-ssh-key-only-login.sh v2
+# enable-ssh-key-only-login.sh v3
 # Run ON THE SERVER, after setup-client-ssh-keys.sh worked on your device.
 # Turns off SSH password login and root login, with a lockout safety net.
 #
@@ -26,7 +26,7 @@
 # All screen text fits a 38-character-wide phone screen.
 set -eu
 
-VER=v2
+VER=v3
 NAME=enable-ssh-key-only-login.sh
 LINE="======================================"
 box() { echo; echo "$LINE"; for t in "$@"; do echo " $t"; done; echo "$LINE"; }
@@ -135,7 +135,9 @@ box "TURN OFF PASSWORD LOGIN" "" \
   "SSH will stop accepting:" " - passwords" " - root login" \
   "for everyone on this server." "" \
   "sudo still uses your password." "" \
-  "Safe trial: this undoes itself" "in $MIN minutes unless you" "confirm."
+  "Safe trial: this undoes itself" "in $MIN minutes unless you" "confirm." "" \
+  "Want a different trial length" "(1-60 min)? Type no, then:" \
+  "  F=$NAME" "  sh \$F apply 3"
 say "" "To continue, type: yes"
 printf '> '; read -r a || a=""
 [ "$a" = yes ] || { box "STOPPED" "" "Nothing was changed."; exit 1; }
@@ -192,11 +194,13 @@ fi
 reload_sshd || { sh "$ROLLBACK"; fail "Could not reload sshd." "Nothing was changed."; }
 
 D=$(cd "$(dirname "$0")" && pwd)
-box "TRIAL STARTED ($MIN minutes)" "" \
+END=$(date -d "@$(( $(date +%s) + SECS ))" +%H:%M 2>/dev/null || true)
+AT=""; [ -n "$END" ] && AT=" (at $END)"
+box "TRIAL STARTED: $MIN minutes" "Undoes itself$AT" "unless you confirm." "" \
   "1. Log out." \
   "2. Log in again (your key" "   passphrase, NOT password)." \
   "3. Copy-paste these lines:"
 [ "$D" = "$H" ] || echo "cd $D"
 echo "F=$NAME"
 echo "sh \$F confirm"
-say "" "Can't log in? Just wait" "$MIN minutes: it undoes itself" "and your password works again."
+say "" "Can't log in? Wait $MIN minutes" "${AT:+(until $END server time),}" "then your password works again."
