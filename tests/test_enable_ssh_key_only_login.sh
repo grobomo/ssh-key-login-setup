@@ -79,6 +79,10 @@ timer_len() {  # configured trial length, read from the real timer
 }
 out=$(run "apply 1" yes "$U"); rc=$?; TL=$(timer_len); echo "apply 1 timer: $TL"
 check "1d apply 1: real timer is 1 minute" '[ $rc -eq 0 ] && [[ "$TL" == 1min || "$TL" == 60s ]]'
+if [ "$(cat /etc/ssh/key-only-login-rollback.job 2>/dev/null)" = systemd ]; then
+  ACC=$(systemctl show ssh-key-only-login-rollback.timer -p AccuracyUSec --value)
+  check "1g systemd timer accurate to 1s (not 1min)" '[ "$ACC" = 1s ]'
+fi
 check "1e shows the end clock time" '[[ "$out" == *"Log in again before "* ]]'
 run undo "" "$U" >/dev/null; sleep 1
 out=$(printf 'yes\n' | SUDO_USER=$U sh "$S" apply 2>&1); rc=$?; TL=$(timer_len); echo "default timer: $TL"
