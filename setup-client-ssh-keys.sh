@@ -21,6 +21,7 @@
 # All screen text fits a 38-character-wide phone screen.
 set -eu
 
+VER=v3
 LINE="======================================"
 box() { echo; echo "$LINE"; for t in "$@"; do echo " $t"; done; echo "$LINE"; }
 say() { for t in "$@"; do echo "$t"; done; }
@@ -153,7 +154,7 @@ DK=$(ssh-keygen -lf "$K.pub" | awk '{print $2}')
 BK=$(ssh-keygen -lf "$B.pub" | awk '{print $2}')
 box "DONE. Copy the 5 lines between" "the scissors and send them to" "your server admin (or Claude):"
 echo "---8<---"
-echo "setup-client-ssh-keys v3"
+echo "setup-client-ssh-keys $VER"
 echo "device: $DK"
 echo "backup: $BK"
 echo "key login: $RESULT"
