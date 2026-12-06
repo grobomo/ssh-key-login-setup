@@ -1,63 +1,81 @@
-# client-ssh-key-setup
+# ssh-key-login-setup
 
-Set up SSH **key** login from your device to a server, plus a **backup key** kept in your
-password manager, with plain step-by-step instructions on screen. Built for phones (all
-text fits 38 characters), works on any device with a shell.
+Switch a Linux server from SSH **password** login to **key-only** login, safely, from any
+device, including a phone. Two scripts, plain step-by-step instructions on screen, all text
+fits a 38-character phone screen.
 
-Tested on every change (see Actions): Alpine (as in iSH on iPhone), Debian/Ubuntu,
-Fedora, AlmaLinux, macOS. Also meant for Termux (Android); not yet tested there.
+| Step | Script | Runs on |
+|---|---|---|
+| 1 | `setup-client-ssh-keys.sh` | your device (iPhone/iSH, Android/Termux, Linux, macOS) |
+| 2 | `enable-ssh-key-only-login.sh` | the server |
+
+Tested on every change (see Actions): client on Alpine, Debian, Fedora, AlmaLinux, macOS;
+server on Alpine, Debian, Fedora, AlmaLinux (containers) and Ubuntu (systemd VM), with a
+real SSH server and real logins.
 
 ## Before you start
 
-- You can already log in to the server with a **password** (the script uses it once).
+- You can log in to the server with a **password**, as a normal user with **sudo**.
 - You have a password manager.
 
-## Steps
+## Step 1: on your device
 
-1. Get the script (iSH and Alpine: run `apk add curl` first):
+Copy-paste each line (short lines on purpose: long ones break when copied on a phone).
+iSH/Alpine: run `apk add curl` first.
 
-   ```
-   curl -fsSLO https://raw.githubusercontent.com/grobomo/client-ssh-key-setup/v2/setup-client-ssh-keys.sh
-   ```
+```
+R=raw.githubusercontent.com
+P=grobomo/ssh-key-login-setup/v3
+F=setup-client-ssh-keys.sh
+curl -fsSLO https://$R/$P/$F
+sha256sum $F
+```
 
-2. Check it was not tampered with. Compare with the checksum published in the release
-   notes or given to you (`shasum -a 256` on macOS):
+Compare the checksum with the release notes (macOS: `shasum -a 256 $F`). Read the script
+(`less $F`, `q` quits), then run it with your server:
 
-   ```
-   sha256sum setup-client-ssh-keys.sh
-   ```
+```
+sh $F USER@SERVER
+```
 
-3. Read it before running it (`q` quits):
+It makes your device key and a backup key (saved to your password manager, then deleted
+from the device), installs both on the server, and tests key login.
 
-   ```
-   less setup-client-ssh-keys.sh
-   ```
+## Step 2: on the server
 
-4. Run it, with your own user and server:
+Log in to the server, then:
 
-   ```
-   sh setup-client-ssh-keys.sh USER@SERVER
-   ```
+```
+R=raw.githubusercontent.com
+P=grobomo/ssh-key-login-setup/v3
+F=enable-ssh-key-only-login.sh
+curl -fsSLO https://$R/$P/$F
+sha256sum $F
+sh $F
+```
 
-   It tells you what to type at every prompt, and ends with 5 lines to send to whoever
-   manages the server.
+It asks your sudo password, checks you have a key installed, then turns off password login
+and root login for a **10-minute trial**. Log out, log back in with your key, and run
+`sh $F confirm`. If you cannot log in, wait 10 minutes: the change undoes itself.
 
-5. After key login works, turn off password login on the server.
+Other commands: `sh $F status`, `sh $F undo`.
 
-## What it does
+## How it stays safe
 
-1. Makes your device key (`~/.ssh/id_ed25519`) with a passphrase, if you have none.
-2. Makes a backup key, shows its private half for your password manager, then deletes it
-   from the device. If you lose the device, the backup key still gets you in.
-3. Installs both public keys on the server (asks the server password once).
-4. Tests a key-only login and prints fingerprints (no secrets).
-
-Safe to run again: existing keys are kept, and keys are never added twice.
+- Refuses (and changes nothing) if you are root, or if your user has no key installed.
+- Writes one file, `/etc/ssh/sshd_config.d/01-key-only-login.conf`. It is read first, so files
+  like cloud-init's `50-cloud-init.conf` cannot override it. Then checks the settings sshd
+  actually uses (`sshd -T`) and stops if anything still overrides them.
+- Automatic rollback unless you confirm from a new login.
+- Locked out anyway? Use your provider's web console and run `sh enable-ssh-key-only-login.sh undo`.
 
 ## Tests
 
-`tests/test_setup_client_ssh_keys.sh` runs the script against a fake `ssh` (needs bash and
-ssh-keygen). Every check is also proven by breaking the script on purpose.
+- `tests/test_setup_client_ssh_keys.sh`: client script against a fake `ssh`.
+- `tests/test_enable_ssh_key_only_login.sh`: server script with a real sshd. **It changes the
+  machine's SSH server**: it refuses to run outside a container or CI.
+
+Every check is also proven by breaking the script on purpose.
 
 ## License
 
