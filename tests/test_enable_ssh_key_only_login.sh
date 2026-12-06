@@ -69,8 +69,8 @@ check "5 after refusals: login unchanged" '[ "$(methods)" = "$BEFORE" ]'
 out=$(run "apply 1" yes "$U"); rc=$?
 JOBV=$(cat /etc/ssh/key-only-login-rollback.job 2>/dev/null)
 if [ "$JOBV" = systemd ]; then
-  NEXT=$(systemctl show ssh-key-only-login-rollback.timer -p NextElapseUSecRealtime --value)
-  LEFT=$(( $(date -d "$NEXT" +%s) - $(date +%s) ))
+  # relative timers have no wall-clock field; OnActiveUSec is the configured length
+  systemctl show ssh-key-only-login-rollback.timer -p TimersMonotonic --value | grep -q 'OnActiveUSec=1min ' && LEFT=60
 else
   LEFT=$(tr '\0' ' ' < /proc/$JOBV/cmdline | grep -o 'sleep [0-9]*' | awk '{print $2}')
 fi
