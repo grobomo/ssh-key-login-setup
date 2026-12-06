@@ -1,5 +1,5 @@
 #!/bin/sh
-# setup-client-ssh-keys.sh v2
+# setup-client-ssh-keys.sh v3
 # Set up SSH key login from YOUR device (the client) to a server,
 # with a backup key kept in your password manager.
 #
@@ -58,7 +58,15 @@ B="$HOME/.ssh/id_backup"
 DAY=$(date +%Y%m%d)
 
 # --- step 1: device key ----------------------------------------
-if [ -f "$K" ]; then
+if [ -f "$K" ] && [ ! -f "$K.pub" ]; then
+  box "STEP 1 of 4: DEVICE KEY" "" \
+    "Key found, but its public half" \
+    "is missing. Rebuilding it." \
+    "Type your DEVICE KEY" \
+    "passphrase if asked."
+  ssh-keygen -y -f "$K" > "$K.pub.tmp" || { rm -f "$K.pub.tmp"; fail "Could not read your key." "Wrong passphrase?"; }
+  mv "$K.pub.tmp" "$K.pub"
+elif [ -f "$K" ]; then
   box "STEP 1 of 4: DEVICE KEY" "" "Already exists. Skipping."
 else
   box "STEP 1 of 4: DEVICE KEY" "" \
@@ -105,7 +113,11 @@ if [ -f "$B" ]; then
   fi
   rm -f "$B"
   clear 2>/dev/null || printf '\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n'
-  say "Backup private key deleted from" "this device. Good."
+  box "Backup private key deleted" "from this device. Good." "" \
+    "If you COPIED the key, your" \
+    "clipboard still has it. Copy" \
+    "any other text now to replace" \
+    "it."
 else
   box "STEP 2 of 4: BACKUP KEY" "" "Already saved. Skipping."
 fi
@@ -141,7 +153,7 @@ DK=$(ssh-keygen -lf "$K.pub" | awk '{print $2}')
 BK=$(ssh-keygen -lf "$B.pub" | awk '{print $2}')
 box "DONE. Copy the 5 lines between" "the scissors and send them to" "your server admin (or Claude):"
 echo "---8<---"
-echo "setup-client-ssh-keys v2"
+echo "setup-client-ssh-keys v3"
 echo "device: $DK"
 echo "backup: $BK"
 echo "key login: $RESULT"
