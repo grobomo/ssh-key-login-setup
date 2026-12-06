@@ -29,6 +29,8 @@ chmod 700 "$H/.ssh"; chmod 600 "$H/.ssh/authorized_keys"; chown -R "$U" "$H/.ssh
 ssh-keygen -A >/dev/null; mkdir -p /run/sshd /etc/ssh/sshd_config.d
 grep -q '^Include /etc/ssh/sshd_config.d' /etc/ssh/sshd_config || sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config
 [ -f /etc/pam.d/sshd ] && sed -i 's/^session\s*required\s*pam_loginuid.so/session optional pam_loginuid.so/' /etc/pam.d/sshd
+# Alpine has busybox syslogd: start it so the log-file trial mode gets tested too
+if [ ! -d /run/systemd/system ] && [ -f /etc/alpine-release ] && command -v syslogd >/dev/null; then syslogd; sleep 1; fi
 if [ -d /run/systemd/system ]; then
   systemctl start sshd 2>/dev/null || systemctl start ssh; MODE=systemd
 else
@@ -66,39 +68,72 @@ check "4 overriding file: detected, refused" '[ $rc -eq 1 ] && [ ! -e $CONF ] &&
 rm -f /etc/ssh/sshd_config.d/00-test-override.conf
 check "5 after refusals: login unchanged" '[ "$(methods)" = "$BEFORE" ]'
 
-out=$(run "apply 1" yes "$U"); rc=$?
-JOBV=$(cat /etc/ssh/key-only-login-rollback.job 2>/dev/null)
-if [ "$JOBV" = systemd ]; then
-  # relative timers have no wall-clock field; OnActiveUSec is the configured length
-  systemctl show ssh-key-only-login-rollback.timer -p TimersMonotonic --value | grep -q 'OnActiveUSec=1min ' && LEFT=60
-else
-  LEFT=$(tr '\0' ' ' < /proc/$JOBV/cmdline | grep -o 'sleep [0-9]*' | awk '{print $2}')
-fi
-echo "apply 1: timer=$JOBV, seconds left=$LEFT"
-check "1d apply 1: timer really set to ~60s" '[ $rc -eq 0 ] && [ "${LEFT:-0}" -ge 45 ] && [ "${LEFT:-0}" -le 61 ]'
-check "1e apply 1: shows end time" '[[ "$out" == *"Undoes itself (at "* ]]'
-run undo "" "$U" >/dev/null; sleep 2
+RB=/etc/ssh/key-only-login-rollback.sh
+timer_len() {  # configured trial length, read from the real timer
+  j=$(cat /etc/ssh/key-only-login-rollback.job 2>/dev/null)
+  if [ "$j" = systemd ]; then  # relative timers have no wall-clock field
+    systemctl show ssh-key-only-login-rollback.timer -p TimersMonotonic --value | grep -o 'OnActiveUSec=[0-9a-z]*' | cut -d= -f2
+  else
+    tr '\0' ' ' < /proc/$j/cmdline | grep -o 'sleep [0-9]*' | awk '{print $2"s"}'
+  fi
+}
+out=$(run "apply 1" yes "$U"); rc=$?; TL=$(timer_len); echo "apply 1 timer: $TL"
+check "1d apply 1: real timer is 1 minute" '[ $rc -eq 0 ] && [[ "$TL" == 1min || "$TL" == 60s ]]'
+check "1e shows the end clock time" '[[ "$out" == *"Log in again before "* ]]'
+run undo "" "$U" >/dev/null; sleep 1
+out=$(printf 'yes\n' | SUDO_USER=$U sh "$S" apply 2>&1); rc=$?; TL=$(timer_len); echo "default timer: $TL"
+check "1f default trial is 3 minutes" '[ $rc -eq 0 ] && [[ "$TL" == 3min || "$TL" == 180s ]]'
+run undo "" "$U" >/dev/null; sleep 1
+
+# --- trial A: nobody logs in with a key -> undone ---
 TRIAL=30; START=$SECONDS
 out=$(run apply yes "$U" $TRIAL); rc=$?; sleep 2
+LOGMODE=$(sed -n "s/.*LOGF='\([^']*\)'.*/\1/p" $RB); echo "login log: ${LOGMODE:-none}"
 check "6 apply: ok" '[ $rc -eq 0 ] && [ -e $CONF ]'
 check "7 apply: server offers no password methods" 'keyonly'
-check "8 apply: key login still works" 'keylogin'
 check "9 apply: root login off" '[ "$(eff permitrootlogin)" = no ]'
 wide=$(printf '%s\n' "$out" | grep -v / | awk 'length($0)>38')
 check "10 apply output <= 38 chars" '[ -z "$wide" ]'; [ -n "$wide" ] && printf 'too wide:\n%s\n' "$wide"
-check "11 apply prints confirm command" '[[ "$out" == *"sh \$F confirm"* ]]'
+if [ -n "$LOGMODE" ]; then
+  check "11 apply says a key login keeps it" '[[ "$out" == *"keeps the change"* ]]'
+else
+  check "11 no login log: apply prints confirm command" '[[ "$out" == *"sh \$F confirm"* ]]'
+fi
+if [ "$LOGMODE" = journal ]; then  # a fake line from another program must not count
+  logger -t sshd-session "Accepted publickey for $U from 203.0.113.5 port 1 ssh2: FORGED"; echo "forged log line written"
+fi
+out2=$(run status "" "$U")
+check "11b status: no key login yet" '[[ "$out2" == *"no key login yet"* ]]'
 sleep $(( TRIAL + 5 - (SECONDS - START) ))
-check "12 trial ran out: change undone" '[ ! -e $CONF ] && [ "$(methods)" = "$BEFORE" ]'
+check "12 no key login: change undone" '[ ! -e $CONF ] && [ ! -e $RB ] && [ "$(methods)" = "$BEFORE" ]'
 
+# --- trial B: key login during the trial -> kept (if a login log exists) ---
+START=$SECONDS
+out=$(run apply yes "$U" $TRIAL); sleep 2
+check "8 key login works during trial" 'keylogin'
+sleep 2
+out2=$(run status "" "$U")
+[ -n "$LOGMODE" ] && check "13 status: key login seen" '[[ "$out2" == *"key login seen"* ]]'
+sleep $(( TRIAL + 5 - (SECONDS - START) ))
+if [ -n "$LOGMODE" ]; then
+  check "14 key login during trial: change kept" '[ -e $CONF ] && [ ! -e $RB ] && keyonly'
+  out=$(run status "" "$U")
+  check "14b status: done, change kept" '[[ "$out" == *"trial: done, change kept"* ]]'
+else
+  check "14 no login log: undone (needs confirm)" '[ ! -e $CONF ] && [ "$(methods)" = "$BEFORE" ]'
+fi
+run undo "" "$U" >/dev/null; sleep 2
+
+# --- trial C: manual confirm ---
 out=$(run apply yes "$U" 8); sleep 1
 out=$(run confirm yes "$U"); rc=$?
-check "13 confirm: ok, result block" '[ $rc -eq 0 ] && [[ "$out" == *"trial: confirmed"* && "$out" == *"password login: no"* ]]'
+check "15 confirm: ok, result block" '[ $rc -eq 0 ] && [[ "$out" == *"trial: done, change kept"* && "$out" == *"password login: no"* ]]'
 sleep 10
-check "14 after confirm: change stays" '[ -e $CONF ] && keyonly'
+check "16 after confirm: change stays" '[ -e $CONF ] && keyonly'
 out=$(run apply yes "$U"); rc=$?
-check "15 apply again: already on" '[ $rc -eq 0 ] && [[ "$out" == *"Already on"* ]]'
+check "17 apply again: already on" '[ $rc -eq 0 ] && [[ "$out" == *"Already on"* ]]'
 out=$(run undo "" "$U"); rc=$?; sleep 2
-check "16 undo: back to before" '[ $rc -eq 0 ] && [ ! -e $CONF ] && [ "$(methods)" = "$BEFORE" ]'
+check "18 undo: back to before" '[ $rc -eq 0 ] && [ ! -e $CONF ] && [ "$(methods)" = "$BEFORE" ]'
 
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"
