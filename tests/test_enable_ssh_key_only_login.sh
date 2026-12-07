@@ -2,6 +2,9 @@
 # Real test for enable-ssh-key-only-login.sh: real sshd, real user, real logins.
 # CHANGES THE MACHINE'S SSH SERVER. Run only as root in a throwaway container or CI VM.
 # Usage: tests/test_enable_ssh_key_only_login.sh [script]
+# Checks are strings run later by eval, so shellcheck cannot see that
+# $vars in single quotes expand (SC2016) or that vars are used (SC2034).
+# shellcheck disable=SC2016,SC2034
 set -u
 [ "$(id -u)" = 0 ] || { echo "FATAL: run as root, in a throwaway container/VM only"; exit 1; }
 [ "${CI:-}" = true ] || [ -f /.dockerenv ] || [ -f /run/.containerenv ] || {
@@ -34,15 +37,17 @@ if [ ! -d /run/systemd/system ] && [ -f /etc/alpine-release ] && command -v sysl
 if [ -d /run/systemd/system ]; then
   systemctl start sshd 2>/dev/null || systemctl start ssh; MODE=systemd
 else
-  "$(command -v sshd || echo /usr/sbin/sshd)"; MODE=nohup
+  "$(command -v sshd || echo /usr/sbin/sshd)"; MODE="nohup"
 fi
 sleep 1
 echo "mode: $MODE"
-O="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=5"
-methods() { ssh $O -o PubkeyAuthentication=no -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no "$U@127.0.0.1" true 2>&1 | grep -o 'Permission denied ([^)]*)' | head -1; }
+O=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=5)
+methods() { ssh "${O[@]}" -o PubkeyAuthentication=no -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no "$U@127.0.0.1" true 2>&1 | grep -o 'Permission denied ([^)]*)' | head -1; }
 keyonly() { m=$(methods); [[ "$m" == *publickey* && "$m" != *password* && "$m" != *keyboard* ]]; }  # gssapi (Kerberos) is not a password
-keylogin() { ssh $O -i "$T/key" "$U@127.0.0.1" true 2>/dev/null; }
+keylogin() { ssh "${O[@]}" -i "$T/key" "$U@127.0.0.1" true 2>/dev/null; }
 eff() { "$(command -v sshd || echo /usr/sbin/sshd)" -T 2>/dev/null | awk -v k="$1" 'tolower($1)==k {print $2}'; }  # OpenSSH 10.6+ prints mixed case
+# $1 may be "apply 1" (command + minutes): split on purpose.
+# shellcheck disable=SC2086
 run() { printf '%s\n' "$2" | SUDO_USER=$3 ROLLBACK_SECONDS=${4:-8} sh "$S" $1 2>&1; }
 
 BEFORE=$(methods); echo "before: $BEFORE"
@@ -74,7 +79,7 @@ timer_len() {  # configured trial length, read from the real timer
   if [ "$j" = systemd ]; then  # relative timers have no wall-clock field
     systemctl show ssh-key-only-login-rollback.timer -p TimersMonotonic --value | grep -o 'OnActiveUSec=[0-9a-z]*' | cut -d= -f2
   else
-    tr '\0' ' ' < /proc/$j/cmdline | grep -o 'sleep [0-9]*' | awk '{print $2"s"}'
+    tr '\0' ' ' < "/proc/$j/cmdline" | grep -o 'sleep [0-9]*' | awk '{print $2"s"}'
   fi
 }
 out=$(run "apply 1" yes "$U"); rc=$?; TL=$(timer_len); echo "apply 1 timer: $TL"
@@ -110,7 +115,7 @@ out2=$(run status "" "$U")
 check "11b status: no key login yet" '[[ "$out2" == *"no key login yet"* ]]'
 sleep $(( TRIAL + 5 - (SECONDS - START) ))
 diag() {  # printed only on failure, to debug the trial end
-  echo "DIAG ls: $(ls /etc/ssh | grep key-only | tr '\n' ' ')"
+  echo "DIAG ls: $(echo /etc/ssh/*key-only*)"
   [ -d /run/systemd/system ] || return 0
   journalctl -u ssh-key-only-login-rollback.service -u ssh-key-only-login-rollback.timer --no-pager -n 8 -o short-iso | sed 's/^/DIAG unit: /'
   journalctl -t key-only-login --no-pager -n 4 -o cat | sed 's/^/DIAG tag: /'
@@ -147,6 +152,49 @@ out=$(run apply yes "$U"); rc=$?
 check "17 apply again: already on" '[ $rc -eq 0 ] && [[ "$out" == *"Already on"* ]]'
 out=$(run undo "" "$U"); rc=$?; sleep 2
 check "18 undo: back to before" '[ $rc -eq 0 ] && [ ! -e $CONF ] && [ "$(methods)" = "$BEFORE" ]'
+
+# --- harden: second drop-in, own trial ---
+HC=/etc/ssh/sshd_config.d/02-hardening.conf
+HRB=/etc/ssh/sshd-hardening-rollback.sh
+WANT="clientaliveinterval=60 clientalivecountmax=3 maxauthtries=3 logingracetime=30 gssapiauthentication=no x11forwarding=no allowagentforwarding=no"
+hardened() {  # every value as wanted; a keyword this sshd does not print is skipped
+  local kv k v e; for kv in $WANT; do k=${kv%%=*}; v=${kv#*=}; e=$(eff "$k")
+    [ -z "$e" ] || [ "$e" = "$v" ] || { echo "  $k=$e (want $v)"; return 1; }; done; }
+echo "distro defaults before harden:"; for kv in $WANT; do echo "  ${kv%%=*}=$(eff "${kv%%=*}")"; done
+out=$(run harden no "$U"); rc=$?
+check "H1 harden, answer not yes: nothing changed" '[ $rc -eq 1 ] && [ ! -e $HC ]'
+printf 'X11Forwarding yes\n' > /etc/ssh/sshd_config.d/00-test-override.conf
+out=$(run harden yes "$U"); rc=$?
+check "H2 overriding file: detected, refused" '[ $rc -eq 1 ] && [ ! -e $HC ] && [[ "$out" == *"overrides"* ]]'
+rm -f /etc/ssh/sshd_config.d/00-test-override.conf
+printf 'MaxAuthTries notanumber\n' > /etc/ssh/sshd_config.d/00-test-bad.conf
+out=$(run harden yes "$U"); rc=$?
+rm -f /etc/ssh/sshd_config.d/00-test-bad.conf
+check "H12 sshd -t fails: refused, file removed" '[ $rc -eq 1 ] && [ ! -e $HC ] && [[ "$out" == *"sshd -t failed"* ]]'
+START=$SECONDS
+out=$(run harden yes "$U" $TRIAL); rc=$?; sleep 2
+check "H3 harden: ok, all values set" '[ $rc -eq 0 ] && [ -e $HC ] && hardened'
+wide=$(printf '%s\n' "$out" | grep -v / | awk 'length($0)>38')
+check "H3b harden end text: no password claim" '[[ "$out" != *"password works again"* && "$out" == *"old settings return"* ]]'
+check "H4 harden output <= 38 chars" '[ -z "$wide" ]'; [ -n "$wide" ] && printf 'too wide:\n%s\n' "$wide"
+check "H5 key login works while hardened" 'keylogin'
+check "H6 key-only file untouched" '[ ! -e $CONF ]'
+sleep 2; out2=$(run harden-status "" "$U")
+[ -n "$LOGMODE" ] && check "H7 harden-status: key login seen" '[[ "$out2" == *"key login seen"* ]]'
+sleep $(( TRIAL + 5 - (SECONDS - START) ))
+if [ -n "$LOGMODE" ]; then
+  check "H8 key login during trial: kept" '[ -e $HC ] && [ ! -e $HRB ] && hardened'
+else
+  check "H8 no login log: undone (needs confirm)" '[ ! -e $HC ]'
+fi
+out=$(run harden-undo "" "$U"); rc=$?; sleep 2
+check "H9 harden-undo: file gone, values back" '[ $rc -eq 0 ] && [ ! -e $HC ] && [ "$(eff allowagentforwarding)" = yes ]'
+out=$(run harden yes "$U" 8); sleep 1
+out=$(run harden-confirm yes "$U"); rc=$?
+check "H10 harden-confirm: kept" '[ $rc -eq 0 ] && [[ "$out" == *"trial: done, change kept"* ]]'
+sleep 10
+check "H11 after confirm: stays" '[ -e $HC ] && hardened'
+run harden-undo "" "$U" >/dev/null; sleep 1
 
 echo "---"; echo "passed $pass, failed $fail"
 rm -rf "$T"

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Tests for tools/setup-client-ssh-keys.sh with a fake ssh (runs the remote command locally)
 # and real ssh-keygen without passphrases.  Usage: tests/test_ish_keys.sh [script]
+# Checks are strings run later by eval, so shellcheck cannot see that
+# $vars in single quotes expand (SC2016) or that vars are used (SC2034).
+# shellcheck disable=SC2016,SC2034
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 S=${1:-}

@@ -25,7 +25,7 @@ iSH/Alpine: run `apk add curl` first.
 
 ```
 R=raw.githubusercontent.com
-P=grobomo/ssh-key-login-setup/v6
+P=grobomo/ssh-key-login-setup/v7
 F=setup-client-ssh-keys.sh
 curl -fsSLO https://$R/$P/$F
 sha256sum $F
@@ -47,7 +47,7 @@ Log in to the server, then:
 
 ```
 R=raw.githubusercontent.com
-P=grobomo/ssh-key-login-setup/v6
+P=grobomo/ssh-key-login-setup/v7
 F=enable-ssh-key-only-login.sh
 curl -fsSLO https://$R/$P/$F
 sha256sum $F
@@ -65,6 +65,31 @@ With no readable log it asks you to run `sh $F confirm` instead.
 Other trial length (1-60 minutes): `sh $F apply 10`. Other commands: `sh $F status`,
 `sh $F confirm` (end the trial early), `sh $F undo`.
 
+## Step 3 (optional): harden other SSH settings
+
+After step 2 works:
+
+```
+sh $F harden
+```
+
+Same 3-minute trial (log in again with your key to keep it), separate file
+`/etc/ssh/sshd_config.d/02-hardening.conf`, separate timer, so it never touches step 2's file.
+
+| Setting | Value | Why |
+|---|---|---|
+| ClientAliveInterval / CountMax | 60 / 3 | drop dead links after ~3 min |
+| MaxAuthTries | 3 | fewer guesses per connection |
+| LoginGraceTime | 30 | 30 s to log in |
+| GSSAPIAuthentication | no | Kerberos login unused |
+| X11Forwarding | no | no remote GUI windows |
+| AllowAgentForwarding | no | a hacked server cannot use your keys |
+
+Connection drops when idle? See [docs/keep-ssh-connections-alive.md](docs/keep-ssh-connections-alive.md).
+Using `ssh -A` (agent forwarding)? Then do not run this, or undo it.
+A setting your sshd does not know (e.g. GSSAPI on Alpine) is skipped, not checked.
+Other commands: `sh $F harden-status`, `harden-confirm`, `harden-undo`, `harden 10`.
+
 ## How it stays safe
 
 - Refuses (and changes nothing) if you are root, or if your user has no key installed.
@@ -73,6 +98,7 @@ Other trial length (1-60 minutes): `sh $F apply 10`. Other commands: `sh $F stat
   actually uses (`sshd -T`) and stops if anything still overrides them.
 - Automatic rollback unless a new key login by you is logged during the trial. In the
   journal, only entries written by sshd itself count (other programs cannot fake them).
+- `sshd -t` must accept the new file, else it is removed before any reload.
 - Locked out anyway? Use your provider's web console and run `sh enable-ssh-key-only-login.sh undo`.
 
 ## Design notes
@@ -85,7 +111,8 @@ Other trial length (1-60 minutes): `sh $F apply 10`. Other commands: `sh $F stat
 
 - `tests/test_setup_client_ssh_keys.sh`: client script against a fake `ssh`.
 - `tests/test_enable_ssh_key_only_login.sh`: server script with a real sshd. **It changes the
-  machine's SSH server**: it refuses to run outside a container or CI.
+  machine's SSH server**: it refuses to run outside a container or CI. CI runs it on
+  AlmaLinux (no login log: confirm path) and Alpine (syslog: key-login path, no GSSAPI).
 
 Every check is also proven by breaking the script on purpose.
 

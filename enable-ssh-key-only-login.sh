@@ -1,11 +1,13 @@
 #!/bin/sh
-# enable-ssh-key-only-login.sh v4
+# enable-ssh-key-only-login.sh v5
 # Run ON THE SERVER, after setup-client-ssh-keys.sh worked on your device.
 # Turns off SSH password login and root login, with a lockout safety net.
 #
 # Usage:  sh enable-ssh-key-only-login.sh [COMMAND]
 #   COMMAND: apply [MINUTES] (default; trial 1-60 min, default 3),
-#            confirm, undo, status.
+#            confirm, undo, status,
+#            harden [MINUTES], harden-confirm, harden-undo,
+#            harden-status.
 # Run as your normal user; it asks for your sudo password itself.
 #
 # apply:   checks you have a key installed and sudo works; writes ONE file,
@@ -20,6 +22,12 @@
 # undo:    removes the change (password login and root login come back
 #          to what your system had before).
 # status:  shows the current settings.
+# harden:  same trial, separate file 02-hardening.conf: drops dead
+#          connections (ClientAlive 60s x3), MaxAuthTries 3,
+#          LoginGraceTime 30, no GSSAPI, X11 or agent forwarding.
+#          harden-confirm/-undo/-status work like the above.
+#          A keyword this sshd does not know (e.g. GSSAPI on
+#          Alpine) is not checked.
 #
 # Locked out? Wait for the trial to end, or use your provider's web
 # console and run: sudo sh enable-ssh-key-only-login.sh undo
@@ -33,7 +41,7 @@
 # All screen text fits a 38-character-wide phone screen.
 set -eu
 
-VER=v4
+VER=v5
 NAME=enable-ssh-key-only-login.sh
 LINE="======================================"
 box() { echo; echo "$LINE"; for t in "$@"; do echo " $t"; done; echo "$LINE"; }
@@ -41,11 +49,14 @@ say() { for t in "$@"; do echo "$t"; done; }
 fail() { box "PROBLEM:" "$@" "" "Screenshot this screen and" "send it to your server admin."; exit 1; }
 
 usage() {
-  box "HOW TO RUN THIS SCRIPT" "" "sh $NAME" "  (or add: confirm, undo," "  status)" "" \
+  box "HOW TO RUN THIS SCRIPT" "" "sh $NAME" "  (or add: confirm, undo," "  status, harden)" "" \
     "Other trial length (1-60 min):" "F=$NAME" "sh \$F apply 10"; exit 2; }
 CMD=${1:-apply}
 MINS=${2:-}
-case "$CMD" in apply|confirm|undo|status) ;; *) usage ;; esac
+case "$CMD" in apply|confirm|undo|status) KIND=keyonly ;;
+  harden) KIND=harden; CMD=apply ;;
+  harden-confirm|harden-undo|harden-status) KIND=harden; CMD=${CMD#harden-} ;;
+  *) usage ;; esac
 case "$MINS" in "") ;; [1-9]|[1-5][0-9]|60) [ "$CMD" = apply ] || usage ;; *) usage ;; esac
 
 # --- become root (asks the sudo password once) -----------------
@@ -58,10 +69,31 @@ fi
 if [ -n "$MINS" ]; then SECS=$((MINS * 60)); else SECS=${ROLLBACK_SECONDS:-180}; fi
 DIR=/etc/ssh/sshd_config.d
 MAIN=/etc/ssh/sshd_config
-CONF=$DIR/01-key-only-login.conf
-ROLLBACK=/etc/ssh/key-only-login-rollback.sh
-JOB=/etc/ssh/key-only-login-rollback.job
-UNIT=ssh-key-only-login-rollback
+# Each mode has its own file, trial and timer, so they never collide.
+if [ "$KIND" = harden ]; then
+  CONF=$DIR/02-hardening.conf
+  ROLLBACK=/etc/ssh/sshd-hardening-rollback.sh
+  JOB=/etc/ssh/sshd-hardening-rollback.job
+  UNIT=sshd-hardening-rollback
+  TAG=sshd-hardening; P=harden-; APPLY=harden
+  SETTINGS="ClientAliveInterval 60
+ClientAliveCountMax 3
+MaxAuthTries 3
+LoginGraceTime 30
+GSSAPIAuthentication no
+X11Forwarding no
+AllowAgentForwarding no"
+else
+  CONF=$DIR/01-key-only-login.conf
+  ROLLBACK=/etc/ssh/key-only-login-rollback.sh
+  JOB=/etc/ssh/key-only-login-rollback.job
+  UNIT=ssh-key-only-login-rollback
+  TAG=key-only-login; P=; APPLY=apply
+  SETTINGS="PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+PubkeyAuthentication yes"
+fi
 SSHD=$(command -v sshd 2>/dev/null || echo /usr/sbin/sshd)
 [ -x "$SSHD" ] || fail "OpenSSH server (sshd) not" "found."
 
@@ -91,8 +123,14 @@ effective() { "$SSHD" -T 2>/dev/null | grep -iE "^($1) " | awk '{print $2}' | he
 result() {
   echo "---8<---"
   echo "enable-ssh-key-only-login $VER"
-  echo "password login: $(effective passwordauthentication)"
-  echo "root login: $(effective permitrootlogin)"
+  if [ "$KIND" = harden ]; then
+    echo "harden: alive $(effective clientaliveinterval)s x$(effective clientalivecountmax)"
+    echo "tries $(effective maxauthtries), grace $(effective logingracetime)s"
+    echo "x11 $(effective x11forwarding), agent $(effective allowagentforwarding)"
+  else
+    echo "password login: $(effective passwordauthentication)"
+    echo "root login: $(effective permitrootlogin)"
+  fi
   if [ -f "$ROLLBACK" ]; then
     if sh "$ROLLBACK" check; then echo "trial: running, key login seen"
     else echo "trial: running, no key login yet"; fi
@@ -108,19 +146,20 @@ undo)
   cancel_job
   rm -f "$CONF" "$ROLLBACK"
   reload_sshd || true
-  box "UNDONE" "" "SSH login settings are back" "to what this system had" "before."
+  box "UNDONE" "" "These SSH settings are back" "to what this system had" "before."
   result; exit 0 ;;
 confirm)
   if [ ! -f "$ROLLBACK" ]; then
     if [ -f "$CONF" ]; then box "Already done: change kept."; result; exit 0; fi
-    fail "Nothing to confirm: it was" "never applied, or the trial" "ended without a key login" "(undone). Run: sh $NAME"
+    fail "Nothing to confirm: it was" "never applied, or the trial" "ended without a key login" "(undone). Run:" "sh $NAME $APPLY"
   fi
   say "" "Did you log out, then log in" "AGAIN with your key just now?" "Type: yes"
   printf '> '; read -r a || a=""
   [ "$a" = yes ] || { box "NOT CONFIRMED" "" "The trial ends by itself."; exit 1; }
   cancel_job
   rm -f "$ROLLBACK"
-  box "DONE. Key-only login is on." "" "Copy the 6 lines between the" "scissors and send them to" "your server admin (or Claude):"
+  if [ "$KIND" = harden ]; then D1="DONE. Hardening is on."; else D1="DONE. Key-only login is on."; fi
+  box "$D1" "" "Copy the lines between the" "scissors and send them to" "your server admin (or Claude):"
   result; exit 0 ;;
 esac
 
@@ -151,42 +190,56 @@ else
   done
 fi
 
-box "TURN OFF PASSWORD LOGIN" "" \
-  "User: $U ($N keys found)" "" \
-  "SSH will stop accepting:" " - passwords" " - root login" \
-  "for everyone on this server." "" \
-  "sudo still uses your password." "" \
+if [ "$KIND" = harden ]; then
+  set -- "HARDEN SSH SETTINGS" "" \
+    "User: $U ($N keys found)" "" \
+    "For everyone on this server:" \
+    " - drop dead links after 3 min" \
+    " - 3 login tries per connection" \
+    " - 30 s to finish logging in" \
+    " - no X11 or agent forwarding" \
+    " - no Kerberos (GSSAPI) login" ""
+else
+  set -- "TURN OFF PASSWORD LOGIN" "" \
+    "User: $U ($N keys found)" "" \
+    "SSH will stop accepting:" " - passwords" " - root login" \
+    "for everyone on this server." "" \
+    "sudo still uses your password." ""
+fi
+box "$@" \
   "Safe trial ($MIN minutes): log in" "again with your key to keep" "it. If not, it undoes itself." "" \
   "Other trial length (1-60 min)?" "Type no, then:" \
-  "  F=$NAME" "  sh \$F apply 10"
+  "  F=$NAME" "  sh \$F $APPLY 10"
 say "" "To continue, type: yes"
 printf '> '; read -r a || a=""
 [ "$a" = yes ] || { box "STOPPED" "" "Nothing was changed."; exit 1; }
 
 mkdir -p "$DIR"
-cat > "$CONF" <<EOF
-# Written by $NAME $VER.
-# Undo: sh $NAME undo
-PasswordAuthentication no
-KbdInteractiveAuthentication no
-PermitRootLogin no
-PubkeyAuthentication yes
-EOF
+{ echo "# Written by $NAME $VER."
+  echo "# Undo: sh $NAME ${P}undo"
+  echo "$SETTINGS"; } > "$CONF"
 chmod 644 "$CONF"
 
 if ! "$SSHD" -t 2>/dev/null; then
   rm -f "$CONF"
   fail "sshd rejected the settings" "(sshd -t failed)." "" "Nothing was changed."
 fi
-bad=""
-[ "$(effective passwordauthentication)" = no ] || bad="$bad password"
-[ "$(effective kbdinteractiveauthentication)" = no ] || bad="$bad keyboard"
-[ "$(effective permitrootlogin)" = no ] || bad="$bad root"
-[ "$(effective pubkeyauthentication)" = yes ] || bad="$bad pubkey"
+# Check what sshd really uses. Empty = this sshd does not know the
+# keyword (only allowed in harden mode, e.g. GSSAPI on Alpine).
+bad=""; keys="Include"
+while read -r k v; do
+  keys="$keys|$k"
+  e=$(effective "$k")
+  [ -z "$e" ] && [ "$KIND" = harden ] && continue
+  [ "$e" = "$v" ] || bad="$bad $k"
+done <<EOF
+$SETTINGS
+EOF
 if [ -n "$bad" ]; then
   rm -f "$CONF"
-  box "PROBLEM:" "Another setting overrides" "this one:$bad" "" "Files that set it:"
-  grep -liE '^[[:space:]]*(PasswordAuthentication|KbdInteractiveAuthentication|PermitRootLogin|PubkeyAuthentication|Include)' "$MAIN" "$DIR"/*.conf 2>/dev/null || true
+  # shellcheck disable=SC2086
+  box "PROBLEM:" "Another setting overrides" "this one:" $bad "" "Files that set it:"
+  grep -liE "^[[:space:]]*($keys)" "$MAIN" "$DIR"/*.conf 2>/dev/null || true
   say "" "Nothing was changed." "Screenshot this and send it to" "your server admin."
   exit 1
 fi
@@ -216,14 +269,14 @@ case "\${1:-}" in
   force) ;;
   *) if seen; then
        rm -f '$JOB' '$ROLLBACK'
-       logger -t key-only-login "trial ended: key login seen, change kept" 2>/dev/null || true
+       logger -t $TAG "trial ended: key login seen, change kept" 2>/dev/null || true
        exit 0
      fi ;;
 esac
 rm -f '$CONF' '$JOB'
 $RELOAD
 rm -f '$ROLLBACK'
-logger -t key-only-login "trial ended: no key login seen, change undone" 2>/dev/null || true
+logger -t $TAG "trial ended: no key login seen, change undone" 2>/dev/null || true
 EOF
 chmod 700 "$ROLLBACK"
 if has_systemd && command -v systemd-run >/dev/null 2>&1; then
@@ -250,7 +303,7 @@ if [ -n "$LOGF" ]; then
     "That's all: your key login" "keeps the change. To check," "later, copy-paste:"
   [ "$D" = "$H" ] || echo "cd $D"
   echo "F=$NAME"
-  echo "sh \$F status"
+  echo "sh \$F ${P}status"
 else
   box "TRIAL STARTED: $MIN minutes" "" \
     "No login log found here, so" "you must confirm by hand:" "" \
@@ -259,6 +312,10 @@ else
     "3. Copy-paste these lines:"
   [ "$D" = "$H" ] || echo "cd $D"
   echo "F=$NAME"
-  echo "sh \$F confirm"
+  echo "sh \$F ${P}confirm"
 fi
-say "" "Can't log in? Wait until the" "trial ends ($BY)," "then your password works again."
+if [ "$KIND" = harden ]; then
+  say "" "Can't log in? Wait until the" "trial ends ($BY)," "then the old settings return."
+else
+  say "" "Can't log in? Wait until the" "trial ends ($BY)," "then your password works again."
+fi
