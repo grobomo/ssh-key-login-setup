@@ -1,0 +1,17 @@
+# Leak scan on every push: deny-list, gitleaks on files and on
+# full history. Logic lives in one reusable workflow; both refs
+# are pinned to the same full commit SHA (update together).
+name: scan-for-leaks
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  leaks:
+    uses: grobomo/claude-setup-public/.github/workflows/scan-for-leaks.yml@f0928ec58ab447667aa233f871ed9fab46c53f94
+    with:
+      tools_sha: f0928ec58ab447667aa233f871ed9fab46c53f94
+      denylist: true
+    secrets:
+      denylist: ${{ secrets.PII_DENYLIST }}
