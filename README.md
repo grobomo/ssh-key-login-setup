@@ -20,12 +20,14 @@ real SSH server and real logins.
 
 ## Step 1: on your device
 
+USER below: the account name in this repo's web address.
+
 Copy-paste each line (short lines on purpose: long ones break when copied on a phone).
 iSH/Alpine: run `apk add curl` first.
 
 ```
 R=raw.githubusercontent.com
-P=grobomo/ssh-key-login-setup/v7
+P=USER/ssh-key-login-setup/v7
 F=setup-client-ssh-keys.sh
 curl -fsSLO https://$R/$P/$F
 sha256sum $F
@@ -47,7 +49,7 @@ Log in to the server, then:
 
 ```
 R=raw.githubusercontent.com
-P=grobomo/ssh-key-login-setup/v7
+P=USER/ssh-key-login-setup/v7
 F=enable-ssh-key-only-login.sh
 curl -fsSLO https://$R/$P/$F
 sha256sum $F
