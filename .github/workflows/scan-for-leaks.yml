@@ -9,9 +9,9 @@ permissions:
   contents: read
 jobs:
   leaks:
-    uses: grobomo/claude-setup-public/.github/workflows/scan-for-leaks.yml@f0928ec58ab447667aa233f871ed9fab46c53f94
+    uses: grobomo/claude-setup-public/.github/workflows/scan-for-leaks.yml@ada9e216d6eada0569be69b529d93bb56d5a30ae
     with:
-      tools_sha: f0928ec58ab447667aa233f871ed9fab46c53f94
+      tools_sha: ada9e216d6eada0569be69b529d93bb56d5a30ae
       denylist: true
     secrets:
       denylist: ${{ secrets.PII_DENYLIST }}
